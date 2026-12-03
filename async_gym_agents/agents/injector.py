@@ -22,6 +22,7 @@ from async_gym_agents.data_classes import (
     SharedPolicyDescriptor,
     WorkerFailure,
 )
+from async_gym_agents.enums import EpisodeDropReason
 from async_gym_agents.envs.multi_env import IndexableMultiEnv
 from async_gym_agents.episode_assembler import AsyncEpisodeAssembler
 from async_gym_agents.episode_codec import encode_episode_batch, pack_episode
@@ -87,7 +88,9 @@ class AsyncAgentInjector:
         max_episodes_in_buffer: int = 8,
         use_mp: bool = False,
         worker_start_interval_seconds: float = 0.0,
-        skip_truncated: bool = False,
+        drop_truncated_episodes: bool = False,
+        drop_discarded_episodes: bool = False,
+        drop_one_step_episodes: bool = False,
         queue_put_timeout: Optional[float] = None,
         worker_join_timeout: float = 120.0,
         profiler_sync_interval: float = 1.0,
@@ -99,7 +102,12 @@ class AsyncAgentInjector:
         :param max_episodes_in_buffer: Max episodes in the buffer before blocking
         :param use_mp: Use processes instead of threads
         :param worker_start_interval_seconds: Delay between parent-side worker starts
-        :param skip_truncated: Skip episodes with truncated signal
+        :param drop_truncated_episodes: Do not train on episodes whose last step is truncated
+            (`TimeLimit.truncated`). Not an SB3 behavior.
+        :param drop_discarded_episodes: Do not train on episodes whose last step has the
+            `discard` info flag set. Not an SB3 behavior.
+        :param drop_one_step_episodes: Do not train on episodes of a single step.
+            Not an SB3 behavior.
         :param queue_put_timeout: Optional timeout before dropping a blocked episode. None applies backpressure until shutdown.
         :param worker_join_timeout: Shutdown time before killing the process
         :param mp_threads: Cores used for various torch multiprocessing, which for workers should be lowered
@@ -112,7 +120,11 @@ class AsyncAgentInjector:
 
         self.mp_ctx = multiprocessing.get_context(mp_method)
 
-        self._skip_truncated = skip_truncated
+        # Public, named like the constructor arguments: SB3's `load(**kwargs)` overrides
+        # attributes by kwarg name, so a loaded model follows the options it is loaded with.
+        self.drop_truncated_episodes = drop_truncated_episodes
+        self.drop_discarded_episodes = drop_discarded_episodes
+        self.drop_one_step_episodes = drop_one_step_episodes
         self._queue_put_timeout = queue_put_timeout
         self._worker_join_timeout = worker_join_timeout
         self._profiler_sync_interval = profiler_sync_interval
@@ -213,7 +225,9 @@ class AsyncAgentInjector:
 
     def get_worker_kwargs(self) -> Dict[str, Any]:
         return dict(
-            skip_truncated=self._skip_truncated,
+            drop_truncated_episodes=self.drop_truncated_episodes,
+            drop_discarded_episodes=self.drop_discarded_episodes,
+            drop_one_step_episodes=self.drop_one_step_episodes,
             queue_put_timeout=self._queue_put_timeout,
             profiler_sync_interval=self._profiler_sync_interval,
         )
@@ -278,7 +292,8 @@ class AsyncAgentInjector:
         self._state = self._manager.Namespace() if self.use_mp else SimpleNamespace()
 
         self._state.total_episodes = 0
-        self._state.discarded_episodes = 0
+        for reason in EpisodeDropReason:
+            setattr(self._state, reason.state_key, 0)
         self._state.queue_put_attempts = 0
         self._state.full_queue_put_attempts = 0
         self._state.total_queue_put_wait_ns = 0
@@ -545,7 +560,10 @@ class AsyncAgentInjector:
             )
             self._state = SimpleNamespace(
                 total_episodes=self._state.total_episodes,
-                discarded_episodes=self._state.discarded_episodes,
+                **{
+                    reason.state_key: getattr(self._state, reason.state_key)
+                    for reason in EpisodeDropReason
+                },
                 queue_put_attempts=self._state.queue_put_attempts,
                 full_queue_put_attempts=self._state.full_queue_put_attempts,
                 total_queue_put_wait_ns=self._state.total_queue_put_wait_ns,
@@ -575,7 +593,7 @@ class AsyncAgentInjector:
             ),
             buffer_full_push_fraction=self.buffer_full_push_fraction,
             buffer_avg_push_wait_time=self.buffer_avg_push_wait_time,
-            discarded_episodes_fraction=self.discarded_episodes_fraction,
+            dropped_episodes_fractions=self.dropped_episodes_fractions,
             avg_policy_lag=self.avg_policy_lag,
             max_policy_lag=self.max_policy_lag,
             transport_stats=self._build_transport_report(),
@@ -637,15 +655,19 @@ class AsyncAgentInjector:
         return cast(ProfileStats, dict(self._state.worker_profiler_stats))
 
     @property
-    def discarded_episodes_fraction(self) -> float:
-        """
-        The fraction of episodes dropped, either due to full buffer or truncation.
-        """
-        return (
-            0
-            if self._state is None or self._state.total_episodes == 0
-            else self._state.discarded_episodes / self._state.total_episodes
-        )
+    def dropped_episodes_fractions(self) -> Dict[EpisodeDropReason, float]:
+        """The fraction of played episodes which were not trained on, by drop reason."""
+        if self._state is None or self._state.total_episodes == 0:
+            return {reason: 0.0 for reason in EpisodeDropReason}
+        return {
+            reason: getattr(self._state, reason.state_key) / self._state.total_episodes
+            for reason in EpisodeDropReason
+        }
+
+    @property
+    def dropped_episodes_fraction(self) -> float:
+        """The fraction of played episodes which were not trained on, for any reason."""
+        return sum(self.dropped_episodes_fractions.values())
 
     @property
     def buffer_full_push_fraction(self) -> float:
@@ -696,7 +718,9 @@ class InjectorWorkerBase:
         state: GenericState,
         state_lock: GenericStateLock,
         stop: GenericEvent,
-        skip_truncated: bool,
+        drop_truncated_episodes: bool,
+        drop_discarded_episodes: bool,
+        drop_one_step_episodes: bool,
         queue_put_timeout: Optional[float],
         profiler_sync_interval: float,
         policy_class: BasePolicy,
@@ -720,7 +744,9 @@ class InjectorWorkerBase:
 
         self._logger = logging.getLogger("Worker")
 
-        self._skip_truncated = skip_truncated
+        self._drop_truncated_episodes = drop_truncated_episodes
+        self._drop_discarded_episodes = drop_discarded_episodes
+        self._drop_one_step_episodes = drop_one_step_episodes
         self._queue_put_timeout = queue_put_timeout
         self._profiler = RuntimeProfiler()
         self._profiler_sync_interval = profiler_sync_interval
@@ -782,8 +808,9 @@ class InjectorWorkerBase:
             self._state.total_queue_put_wait_ns += submission.waiting_ns
             if submission.waiting_ns > 0:
                 self._state.full_queue_put_attempts += 1
-            if not submission:
-                self._state.discarded_episodes += 1
+        # Episodes still in flight at shutdown are not counted as dropped
+        if not submission and not self._stop.is_set():
+            self._count_dropped_episode(EpisodeDropReason.TRANSPORT)
         if submission.waiting_ns > 0:
             self._profiler.record(
                 "waiting",
@@ -796,8 +823,29 @@ class InjectorWorkerBase:
         self._profiler.record("transport", result.transport_ns)
         if result or self._stop.is_set():
             return
+        self._count_dropped_episode(EpisodeDropReason.TRANSPORT)
+
+    def _count_dropped_episode(self, reason: EpisodeDropReason) -> None:
+        key = reason.state_key
         with self._state_lock:
-            self._state.discarded_episodes += 1
+            setattr(self._state, key, getattr(self._state, key) + 1)
+
+    def _get_drop_reason(
+        self, episode: list[Transition]
+    ) -> Optional[EpisodeDropReason]:
+        """Return why the episode must not be trained on, or None to train on it."""
+        terminal_info = episode[-1].infos[0]
+        if self._drop_discarded_episodes and terminal_info.get(
+            constants.DISCARD_INFO_KEY, False
+        ):
+            return EpisodeDropReason.DISCARDED
+        if self._drop_truncated_episodes and terminal_info.get(
+            "TimeLimit.truncated", False
+        ):
+            return EpisodeDropReason.TRUNCATED
+        if self._drop_one_step_episodes and len(episode) == 1:
+            return EpisodeDropReason.ONE_STEP
+        return None
 
     def _flush_profiler(self, force: bool = False):
         now = time.time()
@@ -823,12 +871,9 @@ class InjectorWorkerBase:
                 with self._state_lock:
                     self._state.total_episodes += 1
 
-                if (
-                    episode[-1].infos[0].get("TimeLimit.truncated", False)
-                    and self._skip_truncated
-                ):
-                    with self._state_lock:
-                        self._state.discarded_episodes += 1
+                drop_reason = self._get_drop_reason(episode)
+                if drop_reason is not None:
+                    self._count_dropped_episode(drop_reason)
                     self._flush_profiler()
                     continue
 

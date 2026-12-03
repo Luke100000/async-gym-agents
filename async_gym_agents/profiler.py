@@ -4,6 +4,7 @@ from time import perf_counter_ns, time
 from typing import Any, Dict, Iterator, Mapping, MutableMapping, Optional, Tuple
 
 from async_gym_agents import constants
+from async_gym_agents.enums import EpisodeDropReason
 
 ProfileStats = Dict[str, Dict[str, int]]
 
@@ -69,7 +70,7 @@ def build_profiler_report(
     worker_last_sync_time: Optional[float],
     buffer_full_push_fraction: float,
     buffer_avg_push_wait_time: float,
-    discarded_episodes_fraction: float,
+    dropped_episodes_fractions: Mapping[EpisodeDropReason, float],
     avg_policy_lag: float,
     max_policy_lag: int,
     transport_stats: Optional[Mapping[str, Any]] = None,
@@ -82,7 +83,13 @@ def build_profiler_report(
         "buffer": {
             "full_push_fraction": buffer_full_push_fraction,
             constants.BUFFER_AVG_PUSH_WAIT_SECONDS_KEY: (buffer_avg_push_wait_time),
-            "discarded_episodes_fraction": discarded_episodes_fraction,
+            constants.BUFFER_DROPPED_EPISODES_FRACTION_KEY: sum(
+                dropped_episodes_fractions.values()
+            ),
+            **{
+                reason.report_key: fraction
+                for reason, fraction in dropped_episodes_fractions.items()
+            },
             constants.BUFFER_AVG_POLICY_LAG_KEY: avg_policy_lag,
             constants.BUFFER_MAX_POLICY_LAG_KEY: max_policy_lag,
         },
@@ -96,6 +103,13 @@ def build_profiler_report(
         "assembly": dict(assembly_stats or {}),
         "policy": dict(policy_stats or {}),
     }
+
+
+def _render_drop_reasons(buffer: Mapping[str, Any]) -> str:
+    return ", ".join(
+        f"{reason.value}={buffer.get(reason.report_key, 0.0):.2f}"
+        for reason in EpisodeDropReason
+    )
 
 
 def render_profiler_report(report: Mapping[str, Any]) -> str:
@@ -112,7 +126,8 @@ def render_profiler_report(report: Mapping[str, Any]) -> str:
         "Buffer: "
         f"full_push={buffer.get('full_push_fraction', 0.0):.2f}, "
         f"push_wait_ms={avg_push_wait_seconds * constants.MILLISECONDS_PER_SECOND:.2f}, "
-        f"dropped={buffer.get('discarded_episodes_fraction', 0.0):.2f}, "
+        f"dropped={buffer.get(constants.BUFFER_DROPPED_EPISODES_FRACTION_KEY, 0.0):.2f} "
+        f"({_render_drop_reasons(buffer)}), "
         f"policy_lag_avg={buffer.get(constants.BUFFER_AVG_POLICY_LAG_KEY, 0.0):.2f}, "
         f"policy_lag_max={int(buffer.get(constants.BUFFER_MAX_POLICY_LAG_KEY, 0))}"
     )

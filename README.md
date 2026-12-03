@@ -46,6 +46,39 @@ logging, and pruning receive the environment reward; rollout-buffer returns and
 advantages use the training reward. Off-policy episodes retain their existing
 single reward view.
 
+## Differences from Stable Baselines 3
+
+With default settings an injected agent trains on the same data as the SB3
+algorithm it wraps. The only differences are the effects of collecting
+asynchronously:
+
+- Episodes may come from a slightly older policy (see `avg_policy_lag` and
+  `max_policy_lag` in the profiler report).
+- Workers send complete episodes, so on-policy rollouts may exceed `n_steps`.
+- Truncated episodes are bootstrapped on the worker, using its policy copy.
+- Known callbacks are processed per episode instead of per step.
+
+Behavior which SB3 does not have is opt-in:
+
+| Option | Default | Effect |
+|---|---|---|
+| `drop_truncated_episodes` | `False` | Episodes whose last step is truncated (`TimeLimit.truncated`) are not trained on. |
+| `drop_discarded_episodes` | `False` | Episodes whose last step has `info["discard"] = True` are not trained on. |
+| `drop_one_step_episodes` | `False` | Episodes of a single step are not trained on. |
+| `queue_put_timeout` | `None` | With a finite timeout, an episode is dropped when it cannot be enqueued in time, instead of waiting for buffer capacity. |
+
+Dropped episodes are dropped on the worker: they never reach training or
+callbacks, and do not count towards `num_timesteps`. The profiler report's
+`buffer` section reports the fraction of played episodes which were dropped
+(`dropped_episodes_fraction`) and the fraction per reason
+(`dropped_truncated_episodes_fraction`,
+`dropped_discarded_episodes_fraction`, `dropped_one_step_episodes_fraction`,
+`dropped_transport_episodes_fraction`). An episode matching several options is
+counted once, under the first of: discarded, truncated, one step. Transport
+drops include both enqueue timeouts and failed sends.
+
+## Profiling
+
 Use `get_profiler_report()` to inspect trainer, worker, buffer, transport, and
 policy statistics. `transport.utilization` is the current fraction of bounded
 episode slots in use. Episode-send backpressure is reported once as

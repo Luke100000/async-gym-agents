@@ -21,6 +21,9 @@ EPISODE_KIND_OFF_POLICY_CODE = 1
 
 BUFFER_AVG_POLICY_LAG_KEY = "avg_policy_lag"
 BUFFER_MAX_POLICY_LAG_KEY = "max_policy_lag"
+BUFFER_DROPPED_EPISODES_FRACTION_KEY = "dropped_episodes_fraction"
+BUFFER_DROPPED_EPISODES_FRACTION_KEY_TEMPLATE = "dropped_{reason}_episodes_fraction"
+DROPPED_EPISODES_STATE_KEY_TEMPLATE = "dropped_{reason}_episodes"
 
 DISCARD_INFO_KEY = "discard"
 EPISODE_END_REASON_INFO_KEY = "episode_end_reason"
