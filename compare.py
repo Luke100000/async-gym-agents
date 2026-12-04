@@ -73,7 +73,10 @@ def evaluate(
             "Buffer avg push wait: "
             f"{buffer_report[constants.BUFFER_AVG_PUSH_WAIT_SECONDS_KEY]}"
         )
-        print(f"Discarded episodes: {buffer_report['discarded_episodes_fraction']}")
+        print(
+            "Dropped episodes: "
+            f"{buffer_report[constants.BUFFER_DROPPED_EPISODES_FRACTION_KEY]}"
+        )
 
     eval_env = get_env(False)
     mean_reward, std_reward = evaluate_policy(
