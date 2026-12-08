@@ -52,9 +52,23 @@ class EpisodeBatch:
 
 
 @dataclass(frozen=True)
+class EpisodePolicyVersions:
+    """Versions of the policy which played an episode's steps.
+
+    A worker refreshes its policy between steps, so one episode can span several versions.
+    Versions only increase, so the first step's version is the oldest one.
+    """
+
+    policy_version_first: int
+    # Mean over the episode's steps; the learner's average lag is its version minus this
+    policy_version_average: float
+    policy_version_end: int
+
+
+@dataclass(frozen=True)
 class EpisodePacket:
     worker_index: int
-    policy_version: Optional[int]
+    policy_versions: Optional[EpisodePolicyVersions]
     episode_kind: EpisodeKind
     transition_count: int
     payload: bytes
@@ -120,7 +134,7 @@ class EpisodeTransportStats:
 
 @dataclass(frozen=True)
 class AssembledEpisode:
-    policy_version: Optional[int]
+    policy_versions: Optional[EpisodePolicyVersions]
     payload_bytes: int
     batch: EpisodeBatch
     # Origin of the episode: worker and sub-environment of its (vectorized) environment

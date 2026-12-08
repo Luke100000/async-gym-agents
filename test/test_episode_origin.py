@@ -6,6 +6,7 @@ from stable_baselines3 import PPO, SAC
 from stable_baselines3.common.callbacks import BaseCallback
 
 from async_gym_agents.agents.async_agent import get_injected_agent
+from async_gym_agents.data_classes import EpisodePolicyVersions
 from async_gym_agents.envs.multi_env import IndexableMultiEnv
 from async_gym_agents.episode_codec import encode_episode_batch, pack_episode
 
@@ -43,7 +44,12 @@ class TestEpisodeOrigin:
     def test_packet_keeps_the_sub_environment_index(self, on_policy_episode):
         batch = pack_episode(on_policy_episode)
 
-        assert encode_episode_batch(7, 3, batch, env_index=2).env_index == 2
+        assert (
+            encode_episode_batch(
+                7, EpisodePolicyVersions(3, 3.0, 3), batch, env_index=2
+            ).env_index
+            == 2
+        )
 
     @pytest.mark.parametrize(
         ("algorithm", "env_id", "kwargs"),

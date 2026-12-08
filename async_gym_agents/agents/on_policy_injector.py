@@ -116,7 +116,7 @@ class OnPolicyAlgorithmInjector(AsyncAgentInjector, OnPolicyAlgorithm):
         rollout_buffer = prepared_rollout.rollout_buffer
         for assembled_episode in prepared_rollout.episodes:
             self._record_policy_lag(
-                assembled_episode.policy_version,
+                assembled_episode.policy_versions,
                 assembled_episode.batch.transition_count,
             )
 
@@ -279,6 +279,9 @@ class InjectorWorker(InjectorWorkerBase):
         episodes = {}
 
         while True:
+            # Act with the newest published policy, also in the middle of episodes
+            self.copy_policy_from_store()
+
             with self._profiler.track("inference"):
                 with torch.inference_mode():
                     # Convert to pytorch tensor or to TensorDict
@@ -326,6 +329,7 @@ class InjectorWorker(InjectorWorkerBase):
                 for idx in range(len(dones)):
                     if idx not in episodes:
                         episodes[idx] = []
+                        self._start_episode_policy_versions(idx)
                     episodes[idx].append(
                         OnPolicyTransition(
                             actions=single_slice(actions, idx),
@@ -344,6 +348,7 @@ class InjectorWorker(InjectorWorkerBase):
                             reset_infos=single_slice(self.env.reset_infos, idx),
                         )
                     )
+            self._count_policy_version_step()
             self._flush_profiler()
             last_obs = new_obs
             last_dones = dones
@@ -352,5 +357,3 @@ class InjectorWorker(InjectorWorkerBase):
             for idx, done in enumerate(dones):
                 if done:
                     yield idx, episodes.pop(idx)
-
-                    self.copy_policy_from_store()

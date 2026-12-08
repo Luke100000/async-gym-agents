@@ -14,13 +14,15 @@ SHARED_GAMMA_TYPE_CODE = "d"
 POLICY_SNAPSHOT_SLOT_COUNT = 2
 POLICY_INITIAL_SLOT_INDEX = 0
 POLICY_UNPUBLISHED_VERSION = -1
-# has policy version, policy version, episode kind code, transition count, sub-environment index
-EPISODE_PACKET_HEADER = struct.Struct("!BqBQI")
+# has policy versions, policy version first, policy version average, policy version end,
+# episode kind code, transition count, sub-environment index
+EPISODE_PACKET_HEADER = struct.Struct("!BqdqBQI")
 EPISODE_KIND_ON_POLICY_CODE = 0
 EPISODE_KIND_OFF_POLICY_CODE = 1
 
 BUFFER_AVG_POLICY_LAG_KEY = "avg_policy_lag"
 BUFFER_MAX_POLICY_LAG_KEY = "max_policy_lag"
+BUFFER_MIXED_POLICY_EPISODES_FRACTION_KEY = "mixed_policy_episodes_fraction"
 BUFFER_DROPPED_EPISODES_FRACTION_KEY = "dropped_episodes_fraction"
 BUFFER_DROPPED_EPISODES_FRACTION_KEY_TEMPLATE = "dropped_{reason}_episodes_fraction"
 DROPPED_EPISODES_STATE_KEY_TEMPLATE = "dropped_{reason}_episodes"

@@ -33,7 +33,11 @@ from stable_baselines3.common.monitor import Monitor
 
 from async_gym_agents import constants
 from async_gym_agents.agents.async_agent import get_injected_agent
-from async_gym_agents.data_classes import OffPolicyTransition, OnPolicyTransition
+from async_gym_agents.data_classes import (
+    EpisodePolicyVersions,
+    OffPolicyTransition,
+    OnPolicyTransition,
+)
 from async_gym_agents.envs.buggy_lunar_lander import BuggyLunarLander
 from async_gym_agents.envs.multi_env import IndexableMultiEnv
 from async_gym_agents.episode_codec import encode_episode_batch, pack_episode
@@ -593,7 +597,9 @@ def off_policy_episode_with_metrics(off_policy_episode):
 @pytest.fixture
 def on_policy_packet(on_policy_episode):
     """Encode a representative on-policy episode for transport tests."""
-    return encode_episode_batch(0, 1, pack_episode(on_policy_episode), 0)
+    return encode_episode_batch(
+        0, EpisodePolicyVersions(1, 1.0, 1), pack_episode(on_policy_episode), 0
+    )
 
 
 @pytest.fixture
@@ -723,7 +729,9 @@ def create_dict_on_policy_episode(on_policy_episode):
 @pytest.fixture(name="dict_on_policy_packet")
 def pack_dict_on_policy_packet(dict_on_policy_episode):
     """Encode the dictionary-observation episode for assembly tests."""
-    return encode_episode_batch(0, 1, pack_episode(dict_on_policy_episode), 0)
+    return encode_episode_batch(
+        0, EpisodePolicyVersions(1, 1.0, 1), pack_episode(dict_on_policy_episode), 0
+    )
 
 
 @pytest.fixture(name="dict_on_policy_rollout_buffer")
