@@ -52,8 +52,15 @@ With default settings an injected agent trains on the same data as the SB3
 algorithm it wraps. The only differences are the effects of collecting
 asynchronously:
 
-- Episodes may come from a slightly older policy (see `avg_policy_lag` and
-  `max_policy_lag` in the profiler report).
+- Episodes may come from a slightly older policy. On-policy workers check for a
+  newly published policy before every step and load it immediately, also in the
+  middle of an episode. Off-policy learners publish every `train_freq` steps, so
+  their workers refresh only when one of their episodes ends. Either way, an
+  episode of a vectorized worker environment can span several policy versions.
+  Each step keeps the log-probabilities and values of the version which played it. The profiler
+  report's `buffer` section has the exact transition-weighted `avg_policy_lag`,
+  the `max_policy_lag` of the oldest step, and the fraction of trained episodes
+  which span more than one version (`mixed_policy_episodes_fraction`).
 - Workers send complete episodes, so on-policy rollouts may exceed `n_steps`.
 - Truncated episodes are bootstrapped on the worker, using its policy copy.
 - Known callbacks are processed per episode instead of per step.
