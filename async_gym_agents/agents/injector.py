@@ -97,6 +97,7 @@ class AsyncAgentInjector:
         profiler_sync_interval: float = 1.0,
         mp_threads: int = 1,
         mp_method: Optional[str] = "spawn",
+        policy_refresh_interval_steps: int = 1,
         **kwargs,
     ):
         """
@@ -113,8 +114,13 @@ class AsyncAgentInjector:
         :param worker_join_timeout: Shutdown time before killing the process
         :param mp_threads: Cores used for various torch multiprocessing, which for workers should be lowered
         :param profiler_sync_interval: Worker profiler flush interval in seconds
+        :param policy_refresh_interval_steps: Workers load a newly published policy every
+            this many of their steps, also in the middle of episodes. 1 loads it before
+            every step.
         :param mp_method: Method to create processes. None for OS default. See https://docs.python.org/3/library/multiprocessing.html#contexts-and-start-methods
         """
+        if policy_refresh_interval_steps < 1:
+            raise ValueError("policy_refresh_interval_steps must be at least 1")
         self.max_episodes_in_buffer = max_episodes_in_buffer
         self.use_mp = use_mp
         self.worker_start_interval_seconds = worker_start_interval_seconds
@@ -126,6 +132,7 @@ class AsyncAgentInjector:
         self.drop_truncated_episodes = drop_truncated_episodes
         self.drop_discarded_episodes = drop_discarded_episodes
         self.drop_one_step_episodes = drop_one_step_episodes
+        self.policy_refresh_interval_steps = policy_refresh_interval_steps
         self._queue_put_timeout = queue_put_timeout
         self._worker_join_timeout = worker_join_timeout
         self._profiler_sync_interval = profiler_sync_interval
@@ -231,6 +238,7 @@ class AsyncAgentInjector:
             drop_truncated_episodes=self.drop_truncated_episodes,
             drop_discarded_episodes=self.drop_discarded_episodes,
             drop_one_step_episodes=self.drop_one_step_episodes,
+            policy_refresh_interval_steps=self.policy_refresh_interval_steps,
             queue_put_timeout=self._queue_put_timeout,
             profiler_sync_interval=self._profiler_sync_interval,
         )
@@ -747,6 +755,7 @@ class InjectorWorkerBase:
         drop_truncated_episodes: bool,
         drop_discarded_episodes: bool,
         drop_one_step_episodes: bool,
+        policy_refresh_interval_steps: int,
         queue_put_timeout: Optional[float],
         profiler_sync_interval: float,
         policy_class: BasePolicy,
@@ -761,6 +770,12 @@ class InjectorWorkerBase:
         self.policy_data = policy_data
 
         self._policy_version = None
+        # Also checked here: `load(**kwargs)` overrides the option without the constructor
+        if policy_refresh_interval_steps < 1:
+            raise ValueError("policy_refresh_interval_steps must be at least 1")
+        self.policy_refresh_interval_steps = policy_refresh_interval_steps
+        # run() loads the newest policy before the first step
+        self._steps_since_policy_refresh = 0
         # Running totals over this worker's steps, to average the policy version over an episode:
         # an episode's sum is the difference between the totals at its end and at its start.
         self._policy_version_steps = 0
@@ -794,7 +809,7 @@ class InjectorWorkerBase:
     def copy_policy_from_store(self) -> None:
         """Load the newest published policy, if it differs from the worker's.
 
-        Called before every step; without a new version it costs one lock-free read.
+        Without a new version it costs one lock-free read.
         """
         if self.policy is None:
             self.policy = self.policy_class(**self.policy_data)
@@ -837,8 +852,16 @@ class InjectorWorkerBase:
             self._policy_version,
         )
 
-    def _count_policy_version_step(self) -> None:
+    def _refresh_policy_when_due(self) -> None:
+        """Load the newest policy every ``policy_refresh_interval_steps`` steps, also mid-episode."""
+        if self._steps_since_policy_refresh < self.policy_refresh_interval_steps:
+            return
+        self.copy_policy_from_store()
+        self._steps_since_policy_refresh = 0
+
+    def _count_step(self) -> None:
         """Count one step of all sub-environments, played with the current policy version."""
+        self._steps_since_policy_refresh += 1
         if self._policy_version is None:
             return
         self._policy_version_steps += 1
@@ -971,8 +994,8 @@ class InjectorWorkerBase:
     def generate(self) -> Generator[tuple[int, list[Transition]], None, None]:
         """Yield complete episodes with the index of the sub-environment which played them.
 
-        Implementations refresh the policy with ``copy_policy_from_store()`` before every step,
-        call ``_start_episode_policy_versions()`` before a sub-environment's first step of an
-        episode and ``_count_policy_version_step()`` once per step.
+        Implementations call ``_refresh_policy_when_due()`` before every step,
+        ``_start_episode_policy_versions()`` before a sub-environment's first step of an
+        episode and ``_count_step()`` once per step.
         """
         raise NotImplementedError()

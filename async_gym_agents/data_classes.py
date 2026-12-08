@@ -55,7 +55,8 @@ class EpisodeBatch:
 class EpisodePolicyVersions:
     """Versions of the policy which played an episode's steps.
 
-    A worker refreshes its policy between steps, so one episode can span several versions.
+    A worker can refresh its policy while an episode runs, so one episode can span several
+    versions.
     Versions only increase, so the first step's version is the oldest one.
     """
 
