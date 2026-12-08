@@ -10,7 +10,7 @@ from stable_baselines3.common.policies import ActorCriticPolicy
 
 from async_gym_agents import constants
 from async_gym_agents.agents.async_agent import get_injected_agent
-from async_gym_agents.agents.injector import InjectorWorkerBase
+from async_gym_agents.agents.injector import AsyncAgentInjector, InjectorWorkerBase
 from async_gym_agents.agents.off_policy_injector import (
     InjectorWorker as OffPolicyInjectorWorker,
 )
@@ -37,6 +37,7 @@ def make_tracking_worker(policy_version):
     worker._policy_version_steps = 0
     worker._policy_version_step_sum = 0
     worker._episode_policy_version_starts = {}
+    worker._steps_since_policy_refresh = 0
     return worker
 
 
@@ -297,7 +298,8 @@ class TestPolicyRefreshIntervalOption:
             "MlpPolicy", IndexableMultiEnv([FixedLengthEnv]), device="cpu", **kwargs
         )
 
-        assert agent.get_worker_kwargs()["policy_refresh_interval_steps"] == default
+        worker_kwargs = AsyncAgentInjector.get_worker_kwargs(agent)
+        assert worker_kwargs["policy_refresh_interval_steps"] == default
 
     @staticmethod
     def make_dqn(**kwargs):
