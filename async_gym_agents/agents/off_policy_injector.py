@@ -49,7 +49,7 @@ class OffPolicyAlgorithmInjector(AsyncAgentInjector, OffPolicyAlgorithm):
         :param policy_refresh_interval_steps: Workers load a newly published policy every
             this many of their steps, also in the middle of episodes. Off-policy learners
             publish every `train_freq` steps, so refreshing every step would load weights
-            nearly every step.
+            nearly every step. -1 loads it only after an episode ends.
         """
         super().__init__(
             max_episodes_in_buffer=max_episodes_in_buffer,
@@ -454,3 +454,5 @@ class InjectorWorker(InjectorWorkerBase):
                 if done:
                     yield idx, episodes[idx]
                     del episodes[idx]
+
+                    self._refresh_policy_after_episode()

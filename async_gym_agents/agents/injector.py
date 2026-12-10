@@ -82,6 +82,17 @@ def patched_env(**updates):
                 os.environ[k] = v
 
 
+def validate_policy_refresh_interval_steps(policy_refresh_interval_steps: int) -> None:
+    if (
+        policy_refresh_interval_steps < 1
+        and policy_refresh_interval_steps != constants.POLICY_REFRESH_AT_EPISODE_END
+    ):
+        raise ValueError(
+            "policy_refresh_interval_steps must be at least 1, or "
+            f"{constants.POLICY_REFRESH_AT_EPISODE_END} to refresh only at episode ends"
+        )
+
+
 class AsyncAgentInjector:
     def __init__(
         self,
@@ -116,11 +127,12 @@ class AsyncAgentInjector:
         :param profiler_sync_interval: Worker profiler flush interval in seconds
         :param policy_refresh_interval_steps: Workers load a newly published policy every
             this many of their steps, also in the middle of episodes. 1 loads it before
-            every step.
+            every step. -1 (``constants.POLICY_REFRESH_AT_EPISODE_END``) loads it only after
+            an episode ends, so with one sub-environment per worker every episode is played
+            by a single policy version.
         :param mp_method: Method to create processes. None for OS default. See https://docs.python.org/3/library/multiprocessing.html#contexts-and-start-methods
         """
-        if policy_refresh_interval_steps < 1:
-            raise ValueError("policy_refresh_interval_steps must be at least 1")
+        validate_policy_refresh_interval_steps(policy_refresh_interval_steps)
         self.max_episodes_in_buffer = max_episodes_in_buffer
         self.use_mp = use_mp
         self.worker_start_interval_seconds = worker_start_interval_seconds
@@ -771,8 +783,7 @@ class InjectorWorkerBase:
 
         self._policy_version = None
         # Also checked here: `load(**kwargs)` overrides the option without the constructor
-        if policy_refresh_interval_steps < 1:
-            raise ValueError("policy_refresh_interval_steps must be at least 1")
+        validate_policy_refresh_interval_steps(policy_refresh_interval_steps)
         self.policy_refresh_interval_steps = policy_refresh_interval_steps
         # run() loads the newest policy before the first step
         self._steps_since_policy_refresh = 0
@@ -854,10 +865,23 @@ class InjectorWorkerBase:
 
     def _refresh_policy_when_due(self) -> None:
         """Load the newest policy every ``policy_refresh_interval_steps`` steps, also mid-episode."""
+        if self._refreshes_at_episode_end():
+            return
         if self._steps_since_policy_refresh < self.policy_refresh_interval_steps:
             return
         self.copy_policy_from_store()
         self._steps_since_policy_refresh = 0
+
+    def _refresh_policy_after_episode(self) -> None:
+        """Load the newest policy after an episode ends, in the episode-end refresh mode."""
+        if self._refreshes_at_episode_end():
+            self.copy_policy_from_store()
+
+    def _refreshes_at_episode_end(self) -> bool:
+        return (
+            self.policy_refresh_interval_steps
+            == constants.POLICY_REFRESH_AT_EPISODE_END
+        )
 
     def _count_step(self) -> None:
         """Count one step of all sub-environments, played with the current policy version."""
@@ -996,6 +1020,7 @@ class InjectorWorkerBase:
 
         Implementations call ``_refresh_policy_when_due()`` before every step,
         ``_start_episode_policy_versions()`` before a sub-environment's first step of an
-        episode and ``_count_step()`` once per step.
+        episode, ``_count_step()`` once per step and ``_refresh_policy_after_episode()``
+        after yielding an episode.
         """
         raise NotImplementedError()

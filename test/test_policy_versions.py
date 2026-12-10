@@ -283,6 +283,52 @@ def test_off_policy_worker_refreshes_at_its_interval():
     )
 
 
+
+@pytest.mark.parametrize(
+    ("worker_class", "attributes"),
+    [
+        (OnPolicyInjectorWorker, dict(gamma=0.99, _shared_gamma=None)),
+        (
+            OffPolicyInjectorWorker,
+            dict(
+                learning_starts=0,
+                num_timesteps=0,
+                use_sde=False,
+                use_sde_at_warmup=False,
+                action_noise=None,
+            ),
+        ),
+    ],
+)
+def test_worker_refreshes_only_at_episode_end(worker_class, attributes):
+    """With -1 every episode is played by one version, loaded after the previous episode."""
+    # Version 2 is published at the first check, which follows the first episode
+    worker = make_generating_worker(
+        worker_class,
+        lambda payload: PublishingPolicyReader(payload, 1),
+        policy_refresh_interval_steps=constants.POLICY_REFRESH_AT_EPISODE_END,
+        **attributes,
+    )
+    episodes = worker.generate()
+
+    env_index, episode = next(episodes)
+    assert len(episode) == EPISODE_LENGTH
+    assert worker._policy_reader.checks == 0
+    assert worker._finish_episode_policy_versions(env_index) == EpisodePolicyVersions(
+        policy_version_first=1,
+        policy_version_average=1.0,
+        policy_version_end=1,
+    )
+
+    env_index, episode = next(episodes)
+    assert len(episode) == EPISODE_LENGTH
+    assert worker._policy_reader.checks == 1
+    assert worker._finish_episode_policy_versions(env_index) == EpisodePolicyVersions(
+        policy_version_first=2,
+        policy_version_average=2.0,
+        policy_version_end=2,
+    )
+
 class TestPolicyRefreshIntervalOption:
     """The refresh interval is an agent option, like the drop options."""
 
@@ -312,9 +358,20 @@ class TestPolicyRefreshIntervalOption:
             **kwargs,
         )
 
-    def test_rejects_intervals_below_one_step(self):
+    @pytest.mark.parametrize("interval", [0, -2])
+    def test_rejects_intervals_below_one_step(self, interval):
         with pytest.raises(ValueError, match="policy_refresh_interval_steps"):
-            self.make_dqn(policy_refresh_interval_steps=0)
+            self.make_dqn(policy_refresh_interval_steps=interval)
+
+    def test_accepts_episode_end_refresh(self):
+        agent = self.make_dqn(
+            policy_refresh_interval_steps=constants.POLICY_REFRESH_AT_EPISODE_END
+        )
+
+        assert (
+            agent.get_worker_kwargs()["policy_refresh_interval_steps"]
+            == constants.POLICY_REFRESH_AT_EPISODE_END
+        )
 
     def test_load_option_overrides_saved_option(self, tmp_path):
         self.make_dqn(policy_refresh_interval_steps=5).save(tmp_path / "model.zip")

@@ -14,6 +14,8 @@ SHARED_GAMMA_TYPE_CODE = "d"
 POLICY_SNAPSHOT_SLOT_COUNT = 2
 POLICY_INITIAL_SLOT_INDEX = 0
 POLICY_UNPUBLISHED_VERSION = -1
+# policy_refresh_interval_steps value: workers load a new policy only after an episode ends
+POLICY_REFRESH_AT_EPISODE_END = -1
 # has policy versions, policy version first, policy version average, policy version end,
 # episode kind code, transition count, sub-environment index
 EPISODE_PACKET_HEADER = struct.Struct("!BqdqBQI")
