@@ -55,11 +55,11 @@ asynchronously:
 - Episodes may come from a slightly older policy. Workers load a newly published
   policy every `policy_refresh_interval_steps` of their steps, also in the middle
   of an episode, so one episode can span several policy versions. On-policy
-  learners publish once per rollout, so the default of 1 checks before every
-  step. Off-policy learners publish every `train_freq` steps, so their default
-  of 100 avoids loading weights nearly every step. Set it to -1 to load a new policy
-  only after an episode ends, so with one sub-environment per worker every
-  episode is played by a single version. Each step keeps the
+  learners publish once per rollout, so their workers check before every step by
+  default. Off-policy learners publish every `train_freq` steps, so their default
+  is higher, to avoid loading weights nearly every step. Set it to -1 to load a
+  new policy only after an episode ends, so with one sub-environment per worker
+  every episode is played by a single version. Each step keeps the
   log-probabilities and values of the version which played it. The profiler
   report's `buffer` section has the exact transition-weighted `avg_policy_lag`,
   the `max_policy_lag` of the oldest step, and the fraction of trained episodes
