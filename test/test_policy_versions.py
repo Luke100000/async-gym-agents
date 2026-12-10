@@ -54,9 +54,9 @@ class TestWorkerPolicyVersions:
         worker._count_step()
 
         assert worker._finish_episode_policy_versions(0) == EpisodePolicyVersions(
-            policy_version_first=1,
-            policy_version_average=1.5,
-            policy_version_end=2,
+            first=1,
+            average=1.5,
+            end=2,
         )
 
     def test_sub_environments_are_tracked_independently(self):
@@ -252,9 +252,9 @@ def test_on_policy_worker_refreshes_before_every_step():
     assert len(episode) == EPISODE_LENGTH
     assert worker._policy_reader.checks == EPISODE_LENGTH - 1
     assert worker._finish_episode_policy_versions(env_index) == EpisodePolicyVersions(
-        policy_version_first=1,
-        policy_version_average=1.5,
-        policy_version_end=2,
+        first=1,
+        average=1.5,
+        end=2,
     )
 
 
@@ -277,9 +277,9 @@ def test_off_policy_worker_refreshes_at_its_interval():
     assert len(episode) == EPISODE_LENGTH
     assert worker._policy_reader.checks == 1
     assert worker._finish_episode_policy_versions(env_index) == EpisodePolicyVersions(
-        policy_version_first=1,
-        policy_version_average=1.5,
-        policy_version_end=2,
+        first=1,
+        average=1.5,
+        end=2,
     )
 
 
@@ -315,18 +315,18 @@ def test_worker_refreshes_only_at_episode_end(worker_class, attributes):
     assert len(episode) == EPISODE_LENGTH
     assert worker._policy_reader.checks == 0
     assert worker._finish_episode_policy_versions(env_index) == EpisodePolicyVersions(
-        policy_version_first=1,
-        policy_version_average=1.0,
-        policy_version_end=1,
+        first=1,
+        average=1.0,
+        end=1,
     )
 
     env_index, episode = next(episodes)
     assert len(episode) == EPISODE_LENGTH
     assert worker._policy_reader.checks == 1
     assert worker._finish_episode_policy_versions(env_index) == EpisodePolicyVersions(
-        policy_version_first=2,
-        policy_version_average=2.0,
-        policy_version_end=2,
+        first=2,
+        average=2.0,
+        end=2,
     )
 
 class TestPolicyRefreshIntervalOption:

@@ -47,9 +47,9 @@ def _encode_episode_packet_header(packet: EpisodePacket) -> bytes:
     versions = packet.policy_versions
     return constants.EPISODE_PACKET_HEADER.pack(
         versions is not None,
-        0 if versions is None else versions.policy_version_first,
-        0.0 if versions is None else versions.policy_version_average,
-        0 if versions is None else versions.policy_version_end,
+        0 if versions is None else versions.first,
+        0.0 if versions is None else versions.average,
+        0 if versions is None else versions.end,
         episode_kind_code,
         packet.transition_count,
         packet.env_index,
@@ -90,9 +90,9 @@ def _decode_pipe_packet(
     return EpisodePacket(
         worker_index=worker_index,
         policy_versions=EpisodePolicyVersions(
-            policy_version_first=policy_version_first,
-            policy_version_average=policy_version_average,
-            policy_version_end=policy_version_end,
+            first=policy_version_first,
+            average=policy_version_average,
+            end=policy_version_end,
         )
         if has_policy_versions
         else None,

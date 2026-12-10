@@ -537,15 +537,15 @@ class AsyncAgentInjector:
         if policy_versions is None or transition_count == 0:
             return
 
-        average_lag = max(0.0, self._version - policy_versions.policy_version_average)
+        average_lag = max(0.0, self._version - policy_versions.average)
         self._policy_lag_total += average_lag * transition_count
         self._policy_lag_count += transition_count
         self._policy_lag_max = max(
             self._policy_lag_max,
-            self._version - policy_versions.policy_version_first,
+            self._version - policy_versions.first,
         )
         self._versioned_episodes += 1
-        if policy_versions.policy_version_first != policy_versions.policy_version_end:
+        if policy_versions.first != policy_versions.end:
             self._mixed_policy_episodes += 1
 
     def shutdown(self):
@@ -902,9 +902,9 @@ class InjectorWorkerBase:
         if first_version is None or steps == 0:
             return None
         return EpisodePolicyVersions(
-            policy_version_first=first_version,
-            policy_version_average=(self._policy_version_step_sum - start_sum) / steps,
-            policy_version_end=self._policy_version,
+            first=first_version,
+            average=(self._policy_version_step_sum - start_sum) / steps,
+            end=self._policy_version,
         )
 
     def _put_episode_with_timeout(

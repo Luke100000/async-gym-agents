@@ -60,10 +60,10 @@ class EpisodePolicyVersions:
     Versions only increase, so the first step's version is the oldest one.
     """
 
-    policy_version_first: int
+    first: int
     # Mean over the episode's steps; the learner's average lag is its version minus this
-    policy_version_average: float
-    policy_version_end: int
+    average: float
+    end: int
 
 
 @dataclass(frozen=True)
