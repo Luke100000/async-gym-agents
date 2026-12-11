@@ -53,11 +53,10 @@ class EpisodeBatch:
 
 @dataclass(frozen=True)
 class EpisodePolicyVersions:
-    """Versions of the policy which played an episode's steps.
+    """Policy versions that played an episode's steps.
 
-    A worker can refresh its policy while an episode runs, so one episode can span several
-    versions.
-    Versions only increase, so the first step's version is the oldest one.
+    A worker can load a new policy mid-episode, so one episode can span several versions.
+    Versions only increase, so ``first`` is the oldest.
     """
 
     first: int

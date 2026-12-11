@@ -125,11 +125,9 @@ class AsyncAgentInjector:
         :param worker_join_timeout: Shutdown time before killing the process
         :param mp_threads: Cores used for various torch multiprocessing, which for workers should be lowered
         :param profiler_sync_interval: Worker profiler flush interval in seconds
-        :param policy_refresh_interval_steps: Workers load a newly published policy every
-            this many of their steps, also in the middle of episodes. 1 loads it before
-            every step. -1 (``constants.POLICY_REFRESH_AT_EPISODE_END``) loads it only after
-            an episode ends, so with one sub-environment per worker every episode is played
-            by a single policy version.
+        :param policy_refresh_interval_steps: Steps between a worker's checks for a new
+            policy, also mid-episode. -1 (``constants.POLICY_REFRESH_AT_EPISODE_END``)
+            checks only after an episode ends.
         :param mp_method: Method to create processes. None for OS default. See https://docs.python.org/3/library/multiprocessing.html#contexts-and-start-methods
         """
         validate_policy_refresh_interval_steps(policy_refresh_interval_steps)
@@ -529,20 +527,18 @@ class AsyncAgentInjector:
         policy_versions: Optional[EpisodePolicyVersions],
         transition_count: int,
     ) -> None:
-        """Account the lag of every transition of an episode the trainer consumes.
-
-        Lag is linear in the version, so the episode's average version gives the exact
-        sum of its transitions' lags; its first (oldest) version gives the largest lag.
-        """
+        """Add the lag of every transition of a consumed episode to the totals."""
         if policy_versions is None or transition_count == 0:
             return
 
+        # Lag is linear in the version, so the average version gives the exact lag sum
         average_lag = max(0.0, self._version - policy_versions.average)
         self._policy_lag_total += average_lag * transition_count
         self._policy_lag_count += transition_count
         self._policy_lag_max = max(
             self._policy_lag_max,
             self._version - policy_versions.first,
+            0,
         )
         self._versioned_episodes += 1
         if policy_versions.first != policy_versions.end:
@@ -782,16 +778,15 @@ class InjectorWorkerBase:
         self.policy_data = policy_data
 
         self._policy_version = None
-        # Also checked here: `load(**kwargs)` overrides the option without the constructor
+        # load(**kwargs) can set the option without passing the injector's constructor
         validate_policy_refresh_interval_steps(policy_refresh_interval_steps)
         self.policy_refresh_interval_steps = policy_refresh_interval_steps
         # run() loads the newest policy before the first step
         self._steps_since_policy_refresh = 0
-        # Running totals over this worker's steps, to average the policy version over an episode:
-        # an episode's sum is the difference between the totals at its end and at its start.
+        # Running totals; an episode's share is the difference between its end and start
         self._policy_version_steps = 0
         self._policy_version_step_sum = 0
-        # Per sub-environment: totals at the episode's start, and its first policy version
+        # Per sub-environment: totals at the episode's start and its first policy version
         self._episode_policy_version_starts: Dict[
             int, tuple[int, int, Optional[int]]
         ] = {}
@@ -818,10 +813,7 @@ class InjectorWorkerBase:
         )
 
     def copy_policy_from_store(self) -> None:
-        """Load the newest published policy, if it differs from the worker's.
-
-        Without a new version it costs one lock-free read.
-        """
+        """Load the newest published policy if it differs from the worker's."""
         if self.policy is None:
             self.policy = self.policy_class(**self.policy_data)
         elif not self._policy_reader.has_new_version(self._policy_version):
@@ -864,8 +856,11 @@ class InjectorWorkerBase:
         )
 
     def _refresh_policy_when_due(self) -> None:
-        """Load the newest policy every ``policy_refresh_interval_steps`` steps, also mid-episode."""
-        if self._refreshes_at_episode_end():
+        """Load the newest policy once ``policy_refresh_interval_steps`` steps have passed."""
+        if (
+            self.policy_refresh_interval_steps
+            == constants.POLICY_REFRESH_AT_EPISODE_END
+        ):
             return
         if self._steps_since_policy_refresh < self.policy_refresh_interval_steps:
             return
@@ -873,18 +868,15 @@ class InjectorWorkerBase:
         self._steps_since_policy_refresh = 0
 
     def _refresh_policy_after_episode(self) -> None:
-        """Load the newest policy after an episode ends, in the episode-end refresh mode."""
-        if self._refreshes_at_episode_end():
-            self.copy_policy_from_store()
-
-    def _refreshes_at_episode_end(self) -> bool:
-        return (
+        """Load the newest policy if workers refresh only at episode ends."""
+        if (
             self.policy_refresh_interval_steps
             == constants.POLICY_REFRESH_AT_EPISODE_END
-        )
+        ):
+            self.copy_policy_from_store()
 
     def _count_step(self) -> None:
-        """Count one step of all sub-environments, played with the current policy version."""
+        """Count one step of all sub-environments with the current policy version."""
         self._steps_since_policy_refresh += 1
         if self._policy_version is None:
             return
@@ -894,7 +886,7 @@ class InjectorWorkerBase:
     def _finish_episode_policy_versions(
         self, env_index: int
     ) -> Optional[EpisodePolicyVersions]:
-        """Return the policy versions which played a sub-environment's episode that just ended."""
+        """Return the policy versions that played the sub-environment's finished episode."""
         start_steps, start_sum, first_version = self._episode_policy_version_starts.pop(
             env_index
         )
@@ -991,7 +983,7 @@ class InjectorWorkerBase:
             self.copy_policy_from_store()
 
             for env_index, episode in self.generate():
-                # generate() is suspended at the episode's last step, so the totals end there
+                # generate() pauses at the episode's last step, so the totals end there
                 policy_versions = self._finish_episode_policy_versions(env_index)
                 with self._state_lock:
                     self._state.total_episodes += 1
@@ -1018,9 +1010,9 @@ class InjectorWorkerBase:
     def generate(self) -> Generator[tuple[int, list[Transition]], None, None]:
         """Yield complete episodes with the index of the sub-environment which played them.
 
-        Implementations call ``_refresh_policy_when_due()`` before every step,
-        ``_start_episode_policy_versions()`` before a sub-environment's first step of an
-        episode, ``_count_step()`` once per step and ``_refresh_policy_after_episode()``
-        after yielding an episode.
+        Per step, implementations call ``_refresh_policy_when_due()`` before acting,
+        ``_start_episode_policy_versions()`` for each sub-environment starting an episode,
+        and ``_count_step()`` after it; after yielding an episode they call
+        ``_refresh_policy_after_episode()``.
         """
         raise NotImplementedError()

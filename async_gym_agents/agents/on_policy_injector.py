@@ -71,12 +71,7 @@ class OnPolicyAlgorithmInjector(AsyncAgentInjector, OnPolicyAlgorithm):
         policy_refresh_interval_steps: int = 1,
         **kwargs,
     ):
-        """
-        :param policy_refresh_interval_steps: Workers load a newly published policy every
-            this many of their steps, also in the middle of episodes. On-policy learners
-            publish once per rollout, so by default workers check before every step.
-            -1 loads it only after an episode ends.
-        """
+        """:param policy_refresh_interval_steps: See ``AsyncAgentInjector``."""
         super().__init__(
             max_episodes_in_buffer=max_episodes_in_buffer,
             use_mp=use_mp,

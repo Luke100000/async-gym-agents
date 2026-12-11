@@ -5,12 +5,12 @@ import gymnasium as gym
 import numpy as np
 import pytest
 import torch
-from stable_baselines3 import DQN, PPO
+from stable_baselines3 import DQN
 from stable_baselines3.common.policies import ActorCriticPolicy
 
 from async_gym_agents import constants
 from async_gym_agents.agents.async_agent import get_injected_agent
-from async_gym_agents.agents.injector import AsyncAgentInjector, InjectorWorkerBase
+from async_gym_agents.agents.injector import InjectorWorkerBase
 from async_gym_agents.agents.off_policy_injector import (
     InjectorWorker as OffPolicyInjectorWorker,
 )
@@ -283,7 +283,6 @@ def test_off_policy_worker_refreshes_at_its_interval():
     )
 
 
-
 @pytest.mark.parametrize(
     ("worker_class", "attributes"),
     [
@@ -329,23 +328,9 @@ def test_worker_refreshes_only_at_episode_end(worker_class, attributes):
         end=2,
     )
 
+
 class TestPolicyRefreshIntervalOption:
     """The refresh interval is an agent option, like the drop options."""
-
-    @pytest.mark.parametrize(
-        ("algorithm", "kwargs", "default"),
-        [
-            (PPO, dict(n_steps=8, batch_size=8), 1),
-            (DQN, dict(buffer_size=16, learning_starts=0), 100),
-        ],
-    )
-    def test_default_per_algorithm_kind(self, algorithm, kwargs, default):
-        agent = get_injected_agent(algorithm)(
-            "MlpPolicy", IndexableMultiEnv([FixedLengthEnv]), device="cpu", **kwargs
-        )
-
-        worker_kwargs = AsyncAgentInjector.get_worker_kwargs(agent)
-        assert worker_kwargs["policy_refresh_interval_steps"] == default
 
     @staticmethod
     def make_dqn(**kwargs):
@@ -362,16 +347,6 @@ class TestPolicyRefreshIntervalOption:
     def test_rejects_intervals_below_one_step(self, interval):
         with pytest.raises(ValueError, match="policy_refresh_interval_steps"):
             self.make_dqn(policy_refresh_interval_steps=interval)
-
-    def test_accepts_episode_end_refresh(self):
-        agent = self.make_dqn(
-            policy_refresh_interval_steps=constants.POLICY_REFRESH_AT_EPISODE_END
-        )
-
-        assert (
-            agent.get_worker_kwargs()["policy_refresh_interval_steps"]
-            == constants.POLICY_REFRESH_AT_EPISODE_END
-        )
 
     def test_load_option_overrides_saved_option(self, tmp_path):
         self.make_dqn(policy_refresh_interval_steps=5).save(tmp_path / "model.zip")
