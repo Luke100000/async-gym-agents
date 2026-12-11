@@ -1,4 +1,5 @@
 from async_gym_agents import constants
+from async_gym_agents.data_classes import EpisodePolicyVersions
 from async_gym_agents.episode_codec import encode_episode_batch, pack_episode
 from async_gym_agents.profiler import (
     iterate_profiler_metrics,
@@ -21,7 +22,7 @@ class TestPolicyLagReporting:
             initialized_off_policy_agent,
             encode_episode_batch(
                 worker_index=0,
-                policy_version=1,
+                policy_versions=EpisodePolicyVersions(1, 1.0, 1),
                 batch=pack_episode(off_policy_episode),
                 env_index=0,
             ),
@@ -46,7 +47,7 @@ class TestTransportReporting:
         """A delivered packet moves from pending memory into received totals."""
         packet = encode_episode_batch(
             worker_index=0,
-            policy_version=0,
+            policy_versions=EpisodePolicyVersions(0, 0.0, 0),
             batch=pack_episode(off_policy_episode),
             env_index=0,
         )
@@ -111,7 +112,7 @@ class TestProfilerMetricIteration:
         """Profiler leaves expose stable names for external logging callbacks."""
         packet = encode_episode_batch(
             worker_index=0,
-            policy_version=0,
+            policy_versions=EpisodePolicyVersions(0, 0.0, 0),
             batch=pack_episode(off_policy_episode),
             env_index=0,
         )

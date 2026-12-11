@@ -42,8 +42,10 @@ class OffPolicyAlgorithmInjector(AsyncAgentInjector, OffPolicyAlgorithm):
         worker_join_timeout: float = 120.0,
         profiler_sync_interval: float = 1.0,
         mp_threads: int = 1,
+        policy_refresh_interval_steps: int = 100,
         **kwargs,
     ):
+        """:param policy_refresh_interval_steps: See ``AsyncAgentInjector``."""
         super().__init__(
             max_episodes_in_buffer=max_episodes_in_buffer,
             use_mp=use_mp,
@@ -55,6 +57,7 @@ class OffPolicyAlgorithmInjector(AsyncAgentInjector, OffPolicyAlgorithm):
             worker_join_timeout=worker_join_timeout,
             profiler_sync_interval=profiler_sync_interval,
             mp_threads=mp_threads,
+            policy_refresh_interval_steps=policy_refresh_interval_steps,
         )
         super(AsyncAgentInjector, self).__init__(*args, **kwargs)
         self._active_transitions: Deque[OffPolicyTransition] = deque()
@@ -284,7 +287,7 @@ class OffPolicyAlgorithmInjector(AsyncAgentInjector, OffPolicyAlgorithm):
             with self._profiler_main.track("assembler_acquire"):
                 prepared_episode = self._acquire_prepared_assembly()
             self._record_policy_lag(
-                prepared_episode.episode.policy_version,
+                prepared_episode.episode.policy_versions,
                 prepared_episode.episode.batch.transition_count,
             )
             self._active_transitions.extend(prepared_episode.transitions)
@@ -404,6 +407,9 @@ class InjectorWorker(InjectorWorkerBase):
         episodes = {}
 
         while True:
+            # Act with the newest published policy, also in the middle of episodes
+            self._refresh_policy_when_due()
+
             # Select action randomly or according to policy
             with self._profiler.track("inference"):
                 actions, buffer_actions = self.sample_action(
@@ -422,6 +428,7 @@ class InjectorWorker(InjectorWorkerBase):
                 for idx in range(len(dones)):
                     if idx not in episodes:
                         episodes[idx] = []
+                        self._start_episode_policy_versions(idx)
                     episodes[idx].append(
                         OffPolicyTransition(
                             single_slice(buffer_actions, idx),
@@ -433,6 +440,7 @@ class InjectorWorker(InjectorWorkerBase):
                             single_slice(self.env.reset_infos, idx),
                         )
                     )
+            self._count_step()
             self._flush_profiler()
             last_obs = new_obs
 
@@ -442,4 +450,4 @@ class InjectorWorker(InjectorWorkerBase):
                     yield idx, episodes[idx]
                     del episodes[idx]
 
-                    self.copy_policy_from_store()
+                    self._refresh_policy_after_episode()

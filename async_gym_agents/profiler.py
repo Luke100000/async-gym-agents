@@ -73,6 +73,7 @@ def build_profiler_report(
     dropped_episodes_fractions: Mapping[EpisodeDropReason, float],
     avg_policy_lag: float,
     max_policy_lag: int,
+    mixed_policy_episodes_fraction: float,
     transport_stats: Optional[Mapping[str, Any]] = None,
     assembly_stats: Optional[Mapping[str, float | int]] = None,
     policy_stats: Optional[Mapping[str, int]] = None,
@@ -92,6 +93,9 @@ def build_profiler_report(
             },
             constants.BUFFER_AVG_POLICY_LAG_KEY: avg_policy_lag,
             constants.BUFFER_MAX_POLICY_LAG_KEY: max_policy_lag,
+            constants.BUFFER_MIXED_POLICY_EPISODES_FRACTION_KEY: (
+                mixed_policy_episodes_fraction
+            ),
         },
         "worker_sync": {
             "last_sync_unix_time": worker_last_sync_time,
@@ -129,7 +133,9 @@ def render_profiler_report(report: Mapping[str, Any]) -> str:
         f"dropped={buffer.get(constants.BUFFER_DROPPED_EPISODES_FRACTION_KEY, 0.0):.2f} "
         f"({_render_drop_reasons(buffer)}), "
         f"policy_lag_avg={buffer.get(constants.BUFFER_AVG_POLICY_LAG_KEY, 0.0):.2f}, "
-        f"policy_lag_max={int(buffer.get(constants.BUFFER_MAX_POLICY_LAG_KEY, 0))}"
+        f"policy_lag_max={int(buffer.get(constants.BUFFER_MAX_POLICY_LAG_KEY, 0))}, "
+        f"mixed_policy_episodes="
+        f"{buffer.get(constants.BUFFER_MIXED_POLICY_EPISODES_FRACTION_KEY, 0.0):.2f}"
     )
 
     worker_sync = report.get("worker_sync", {})

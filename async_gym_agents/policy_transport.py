@@ -189,6 +189,12 @@ class SharedPolicyReader:
     def retry_count(self) -> int:
         return self._retry_count
 
+    def has_new_version(self, local_version: Optional[int]) -> bool:
+        """Return whether a policy other than ``local_version`` is published (lock-free)."""
+        if self._closed:
+            raise RuntimeError("Cannot read from a closed shared policy reader")
+        return self._descriptor.published_version.value != local_version
+
     def read_if_new(self, local_version: Optional[int]) -> Optional[PolicySnapshot]:
         """Copy and validate the latest snapshot when the worker is behind."""
         if self._closed:

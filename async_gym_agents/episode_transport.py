@@ -9,6 +9,7 @@ from typing import Any, Callable, Dict, Optional, Set, Tuple, TypeAlias
 from async_gym_agents import constants
 from async_gym_agents.data_classes import (
     EpisodePacket,
+    EpisodePolicyVersions,
     EpisodeReservation,
     EpisodeSendResult,
     EpisodeSubmissionResult,
@@ -43,11 +44,12 @@ def _encode_episode_packet_header(packet: EpisodePacket) -> bytes:
     else:
         raise ValueError(f"Unsupported episode kind: {packet.episode_kind!r}")
 
-    has_policy_version = packet.policy_version is not None
-    policy_version = 0 if packet.policy_version is None else packet.policy_version
+    versions = packet.policy_versions
     return constants.EPISODE_PACKET_HEADER.pack(
-        has_policy_version,
-        policy_version,
+        versions is not None,
+        0 if versions is None else versions.first,
+        0.0 if versions is None else versions.average,
+        0 if versions is None else versions.end,
         episode_kind_code,
         packet.transition_count,
         packet.env_index,
@@ -62,8 +64,10 @@ def _decode_pipe_packet(
     """Reconstruct one packet from its fixed-size header and raw payload frame."""
     try:
         (
-            has_policy_version,
-            policy_version,
+            has_policy_versions,
+            policy_version_first,
+            policy_version_average,
+            policy_version_end,
             episode_kind_code,
             transition_count,
             env_index,
@@ -71,7 +75,7 @@ def _decode_pipe_packet(
     except struct.error as error:
         raise ValueError("Received an invalid episode packet header") from error
 
-    if has_policy_version not in (0, 1):
+    if has_policy_versions not in (0, 1):
         raise ValueError("Episode packet header has an invalid policy marker")
 
     if episode_kind_code == constants.EPISODE_KIND_ON_POLICY_CODE:
@@ -85,7 +89,13 @@ def _decode_pipe_packet(
 
     return EpisodePacket(
         worker_index=worker_index,
-        policy_version=policy_version if has_policy_version else None,
+        policy_versions=EpisodePolicyVersions(
+            first=policy_version_first,
+            average=policy_version_average,
+            end=policy_version_end,
+        )
+        if has_policy_versions
+        else None,
         episode_kind=episode_kind,
         transition_count=transition_count,
         payload=payload,

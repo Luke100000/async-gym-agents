@@ -233,7 +233,7 @@ class TestEpisodeTransport:
 
         received_packet = transport.receive(TRANSPORT_TEST_TIMEOUT_SECONDS)
 
-        assert received_packet.policy_version is None
+        assert received_packet.policy_versions is None
         assert received_packet.episode_kind is off_policy_packet.episode_kind
         assert received_packet.transition_count == off_policy_packet.transition_count
         assert received_packet.payload == off_policy_packet.payload

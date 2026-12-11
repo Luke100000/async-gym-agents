@@ -7,6 +7,7 @@ import numpy as np
 from async_gym_agents.data_classes import (
     EpisodeBatch,
     EpisodePacket,
+    EpisodePolicyVersions,
     OffPolicyTransition,
     OnPolicyTransition,
 )
@@ -41,17 +42,18 @@ def pack_episode(
 
 def encode_episode_batch(
     worker_index: int,
-    policy_version: Optional[int],
+    policy_versions: Optional[EpisodePolicyVersions],
     batch: EpisodeBatch,
     env_index: int,
 ) -> EpisodePacket:
     """Serialize one packed episode into a transport-ready byte payload.
 
+    ``policy_versions`` are the policy versions which played the episode's steps.
     ``env_index`` is the sub-environment of the worker's (vectorized) environment which played the episode.
     """
     return EpisodePacket(
         worker_index=worker_index,
-        policy_version=policy_version,
+        policy_versions=policy_versions,
         episode_kind=batch.episode_kind,
         transition_count=batch.transition_count,
         payload=pickle.dumps(batch, protocol=pickle.HIGHEST_PROTOCOL),

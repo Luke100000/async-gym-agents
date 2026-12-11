@@ -177,7 +177,7 @@ class AsyncEpisodeAssembler(ABC, Generic[PreparedAssembly]):
         with self._profiler.track("episode_deserialization"):
             batch = decode_episode_packet(packet)
         return AssembledEpisode(
-            policy_version=packet.policy_version,
+            policy_versions=packet.policy_versions,
             payload_bytes=len(packet.payload),
             batch=batch,
             worker_index=packet.worker_index,

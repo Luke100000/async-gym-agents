@@ -4,6 +4,7 @@ import pickle
 import numpy as np
 
 from async_gym_agents import constants
+from async_gym_agents.data_classes import EpisodePolicyVersions
 from async_gym_agents.enums import EpisodeKind
 from async_gym_agents.episode_codec import (
     decode_episode_packet,
@@ -19,13 +20,13 @@ class TestEpisodeCodec:
     def test_round_trips_on_policy_episode(self, on_policy_episode):
         """On-policy arrays and sparse terminal metadata retain their values."""
         batch = pack_episode(on_policy_episode)
-        packet = encode_episode_batch(7, 3, batch, 0)
+        packet = encode_episode_batch(7, EpisodePolicyVersions(3, 3.0, 3), batch, 0)
 
         decoded_batch = decode_episode_packet(packet)
         decoded_episode = unpack_episode(decoded_batch)
 
         assert packet.worker_index == 7
-        assert packet.policy_version == 3
+        assert packet.policy_versions == EpisodePolicyVersions(3, 3.0, 3)
         assert packet.transition_count == 2
         assert packet.episode_kind is EpisodeKind.ON_POLICY
         np.testing.assert_array_equal(
@@ -73,7 +74,7 @@ class TestEpisodeCodec:
     def test_round_trips_off_policy_episode(self, off_policy_episode):
         """Off-policy observations, actions, rewards, and done flags retain shape."""
         batch = pack_episode(off_policy_episode)
-        packet = encode_episode_batch(2, 5, batch, 0)
+        packet = encode_episode_batch(2, EpisodePolicyVersions(5, 5.0, 5), batch, 0)
 
         decoded_episode = unpack_episode(decode_episode_packet(packet))
 
@@ -95,6 +96,8 @@ class TestEpisodeCodec:
         ]
         raw_payload = pickle.dumps(long_episode, protocol=pickle.HIGHEST_PROTOCOL)
 
-        packet = encode_episode_batch(0, 1, pack_episode(long_episode), 0)
+        packet = encode_episode_batch(
+            0, EpisodePolicyVersions(1, 1.0, 1), pack_episode(long_episode), 0
+        )
 
         assert len(packet.payload) < len(raw_payload)
